@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Subnautica 2 – Proteus Interactive Map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px system-ui,sans-serif;background:#03101c;color:#d6ecff;display:flex;height:100vh;overflow:hidden}
+#side{width:340px;display:flex;flex-direction:column;background:#071a2c;border-right:1px solid #143a5c}
+#top{padding:12px 12px 6px}
+h1{font-size:18px;margin:0 0 8px}h3{margin:12px 0 6px;font-size:13px;color:#7fd3ff;text-transform:uppercase;letter-spacing:.05em}
+input[type=search]{width:100%;padding:8px 10px;border-radius:8px;border:1px solid #1f4f78;background:#0b2440;color:#fff;font-size:14px}
+#tabs{display:flex;gap:4px;padding:0 12px}#tabs button{flex:1;padding:7px;border:0;border-radius:8px 8px 0 0;background:#0b2440;color:#9cc;cursor:pointer;font-weight:600}
+#tabs button.on{background:#0f3256;color:#fff}
+#panel{flex:1;overflow:auto;padding:10px 12px;background:#0f3256}
+.chip{display:inline-block;margin:2px;padding:4px 9px;border-radius:14px;background:#123d66;cursor:pointer;font-size:12px;user-select:none;border:1px solid transparent}
+.chip.on{background:#ffd400;color:#000;font-weight:700}.chip .n{opacity:.6;margin-left:4px}
+.row{padding:7px 8px;border-radius:7px;cursor:pointer;display:flex;gap:8px;align-items:center}.row:hover{background:#174a7a}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.tag{font-size:11px;padding:1px 6px;border-radius:8px;background:#0b2440;margin-left:auto;white-space:nowrap}
+.warn{color:#ff8080}.small{font-size:12px;color:#8fb3d0}
+.card h2{margin:0 0 2px;font-size:18px}.kv{display:grid;grid-template-columns:90px 1fr;gap:3px 8px;margin:8px 0;font-size:13px}.kv b{color:#7fd3ff;font-weight:600}
+ul{margin:4px 0;padding-left:18px}li{margin:2px 0}a{color:#7fd3ff}
+label.ck{display:flex;gap:6px;align-items:center;padding:3px 0;cursor:pointer}
+#map{flex:1;position:relative;cursor:grab}#map.drag{cursor:grabbing}svg{width:100%;height:100%;display:block}
+.biome path{stroke-width:2.5;fill-opacity:.32;transition:fill-opacity .15s,opacity .2s;cursor:pointer}
+.biome:hover path,.biome.sel path{fill-opacity:.6}.biome.sel path{stroke:#fff;stroke-width:4}
+.biome.dim{opacity:.12}.lbl{fill:#fff;font-weight:700;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:#021020;stroke-width:4px}
+.poi{cursor:pointer}.poi text{font-size:10px;fill:#ffeab0;paint-order:stroke;stroke:#021020;stroke-width:3px;pointer-events:none}
+.poi.hide,.poilabels-off .poi text{display:none}
+#hud{position:absolute;left:10px;bottom:10px;background:#071a2ccc;padding:6px 10px;border-radius:8px;font:12px monospace}
+#zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:4px}
+#zoom button{width:36px;height:36px;border:0;border-radius:8px;background:#0f3256;color:#fff;font-size:18px;cursor:pointer}
+#tip{position:absolute;pointer-events:none;background:#000d;padding:6px 9px;border-radius:6px;font-size:12px;display:none;max-width:260px}
+#legend{position:absolute;right:10px;bottom:10px;background:#071a2ccc;padding:8px 10px;border-radius:8px;font-size:12px}
+#legend div{display:flex;gap:6px;align-items:center}
+</style></head><body>
+<div id="side">
+ <div id="top"><h1>🌊 Proteus Interactive Map</h1>
+  <input type="search" id="q" placeholder="Search anything: gold, lead, wreck, camp one…"></div>
+ <div id="tabs"><button data-t="find" class="on">Find</button><button data-t="info">Details</button><button data-t="plan">Guide</button><button data-t="pins">My Pins</button></div>
+ <div id="panel"></div>
+</div>
+<div id="map"><svg id="svg"><g id="world"></g></svg>
+ <div id="zoom"><button id="zi" title="Zoom in">+</button><button id="zo" title="Zoom out">−</button><button id="zr" title="Reset view">⌂</button></div>
+ <div id="hud">Drag to move · scroll to zoom · double-click to drop a pin</div>
+ <div id="legend">
+  <div><span style="color:#ffd400">★</span> Lifepod (spawn)</div><div>🏠 Base / camp</div><div>⚓ Wreck</div><div>🔒 Bunker</div><div>🏛 Ruin / Axum site</div><div>⚠ Danger</div><div>📍 Your pin</div>
+  <div class="small">Dashed outline = estimated position</div></div>
+ <div id="tip"></div>
+</div>
+<script>
+/* World coords: metres from Lifepod. +x = east, +y = south. */
+const BIOMES=[
+ {id:"shallows",n:"Shallows",reg:"Coral Gardens",x:50,y:50,r:230,d:[3,224],c:"#3fd0a0",gear:"None – starting area",
+  res:["Copper","Quartz","Titanium","Coral Shavings","Acidic Raion Pouch","Medical Gel Sac","Fibrous Pulp"],
+  life:["Small passive fish","Coral beds"],tips:"Your starting water. Grab copper, quartz and titanium from outcrops, and coral shavings from coral. Medical gel sacs give early healing. The caves here are safe to explore."},
+ {id:"plateaus",n:"Plateaus",reg:"Coral Gardens",x:0,y:-370,r:200,d:[23,119],c:"#5fb0ff",gear:"Rebreather recommended",
+  res:["Titanium","Silver","Quartz","Copper","Acidic Raion Pouch","Medical Gel Sac"],
+  life:["Mid-size grazers"],tips:"The best titanium in the game, and your first reliable silver. Scan the Camp One and Old Habitat outposts for blueprints and story logs."},
+ {id:"lead",n:"Lead Zone",reg:"Coral Gardens",x:270,y:-270,r:110,d:[34,65],c:"#a0a0bc",gear:"Rebreather",
+  res:["Lead","Copper","Quartz","Titanium","Acidic Raion Pouch","Medical Gel Sac"],
+  life:["Cave dwellers"],tips:"Small, but it is the main early source of lead. Lead nodes are inside the shallow cave system, so bring a light."},
+ {id:"nrace",n:"North Raceway",reg:"Coral Gardens",x:180,y:130,r:100,d:[0,90],c:"#40a8c8",gear:"None",
+  res:["Copper","Quartz","Titanium","Salt","Sulfur"],
+  life:["Fast schooling fish"],tips:"A good corridor towards the Graveyard. Most players pick up their first sulfur here."},
+ {id:"srace",n:"South Raceway",reg:"Coral Gardens",x:-150,y:420,r:130,d:[0,85],c:"#40c8c0",gear:"None",est:1,
+  res:["Salt","Copper","Quartz","Titanium"],life:["Coral Crab"],tips:"An easy source of salt for food and water recipes. Watch out for the Coral Crab."},
+ {id:"tufa",n:"Tufa Towers",reg:"Coral Gardens",x:0,y:260,r:80,d:[0,100],c:"#7fa0a0",gear:"None",
+  res:["Quartz","Copper"],life:[],tips:"The tall tufa columns make a good landmark. It is about 260 m south of the Lifepod. Patch notes call it the Tufa Zone."},
+ {id:"spires",n:"Dolerite Spires",reg:"Coral Gardens",x:-380,y:-60,r:170,d:[0,128],c:"#d0a860",gear:"Rebreather",est:1,
+  res:["Lithium","Silver","Copper","Quartz","Titanium","Deepwing Eggs"],life:["Great Jaw (ambush predator)","Deepwing"],
+  tips:"The earliest lithium. A stationary Great Jaw waits in ambush between the spires, so move along the open sand, not through the narrow gaps."},
+ {id:"necro",n:"Necrolei Hills",reg:"Coral Gardens",x:-330,y:-380,r:160,d:[0,100],c:"#ff70b0",gear:"Rebreather",est:1,
+  res:["Necrolei Bud","Medical Gel Sac","Acidic Raion Pouch","Silver","Copper","Quartz","Titanium"],life:["Anemone fields"],
+  tips:"Patch notes call it Anemone Hills. The only place to get Necrolei buds. A good source of medical gel."},
+ {id:"hot",n:"Hot Caves",reg:"Coral Gardens",x:560,y:330,r:90,d:[200,250],c:"#ff7040",gear:"Heat resistance + Depth Module Mk1",est:1,
+  res:["Gold","Lithium","Sulfur","Salt","Silver","Copper","Quartz","Titanium"],life:["Thermal fauna"],
+  tips:"A hot cave network. Bring heat protection. The Hot Cave Base Camp is inside."},
+ {id:"grave",n:"Graveyard",reg:"Coral Gardens",x:520,y:150,r:200,d:[80,310],c:"#b080ff",gear:"Tadpole + Depth Module Mk1",
+  res:["Gold","Lithium","Sulfur","Silver","Salt","Copper","Quartz","Titanium"],life:["Scavengers"],
+  tips:"Where progression turns: the richest gold, lithium and sulfur in the game, and Tailings Village. Unlock the Tadpole at the Tadpole Pens."},
+ {id:"ruins",n:"Overgrown Ruins",reg:"Karakorum Ruins",x:1080,y:0,r:260,d:[0,600],c:"#60d060",gear:"Tadpole + depth module",
+  res:["Celestine","Lead","Salt","Coral Shavings","Copper","Quartz","Titanium","Acidic Raion Pouch","Medical Gel Sac","Freesia Flower"],
+  life:["Overgrowth fauna"],tips:"The Axum Observatory and the Rosetta Stone are here. It is the earliest celestine you can reach."},
+ {id:"farms",n:"Karakorum Metal Farms",reg:"Karakorum Ruins",x:1550,y:-380,r:240,d:[0,500],c:"#e0d060",gear:"Depth Module Mk2",est:1,
+  res:["Atacamite","Troilite","Celestine","Gold","Sulfur","Titanium","Axum Bacterial Culture"],life:["Collector Leviathan (patrols overhead)"],
+  tips:"Patch 1.1 called it the Axum Metal Farms. The Axum machines still run here. Bacterial culture is only found here and in the Collection Zone."},
+ {id:"canyon",n:"Root Canyon",reg:"Karakorum Ruins",x:2170,y:40,r:330,d:[364,750],c:"#ff5060",gear:"Depth Module Mk2",
+  res:["Troilite","Atacamite","Celestine","Gold","Silver","Sulfur","Salt","Quartz","Titanium","Coral Shavings"],life:["Deep predators"],
+  tips:"The deepest ground in the game. The Karakorum Power Plant has upper and lower control rooms. Plan your return route, because it is a long way back to the Lifepod."},
+ {id:"sparse",n:"Sparse Plains",reg:"Other",x:1400,y:650,r:300,d:[0,250],c:"#6a88a8",gear:"Tadpole",est:1,
+  res:[],life:["Collector Leviathan (patrol route)"],tips:"Wide open ground with few resources. The main threat is the Collector Leviathan's patrol route, so cross it fast."},
+ {id:"basin",n:"Intermediary Basin",reg:"Tar Delta",x:700,y:820,r:200,d:[0,360],c:"#a07850",gear:"Tadpole",est:1,
+  res:["Celestine","Copper","Coral Shavings","Quartz","Salt","Titanium"],life:[],tips:"The way into the Tar Delta. The Corroded Dive Elevator and the Shattered Dam are here."},
+ {id:"trench",n:"Tar Trenches",reg:"Tar Delta",x:520,y:1170,r:170,d:[350,580],c:"#8a5a30",gear:"Depth Module Mk2",est:1,
+  res:["Tar Graphene","Hydraulic Bulb","Gold","Lead","Silver","Sulfur","Copper","Quartz","Titanium","Acidic Raion Pouch","Medical Gel Sac"],life:[],tips:"A main source of tar graphene and hydraulic bulbs."},
+ {id:"flats",n:"Tar Flats",reg:"Tar Delta",x:900,y:1220,r:170,d:[350,360],c:"#6e4a2a",gear:"Depth Module Mk2",est:1,
+  res:["Troilite","Tar Graphene","Celestine","Gold","Lead","Salt","Silver","Sulfur","Copper","Quartz","Titanium","Acidic Raion Pouch","Medical Gel Sac"],life:[],tips:"One of the richest biomes for variety. It also has troilite, so you don't have to go all the way to Root Canyon."},
+ {id:"gjfarm",n:"Great Jaw Farms",reg:"Tar Delta",x:340,y:1450,r:160,d:[420,540],c:"#c04848",gear:"Depth Module Mk2",est:1,
+  res:["Troilite","Atacamite","Lithium","Tar Graphene","Hydraulic Bulb","Silver","Copper","Quartz","Titanium","Acidic Raion Pouch","Medical Gel Sac"],life:["Great Jaw (many)"],tips:"Dangerous. Great Jaws are bred here. Get in, grab what you need, and get out."},
+ {id:"home",n:"Homestead Ruins",reg:"Tar Delta",x:760,y:1530,r:130,d:[440,440],c:"#b09070",gear:"Depth Module Mk2",est:1,
+  res:["Troilite","Atacamite","Tar Graphene","Copper","Quartz","Titanium"],life:[],tips:"Ruined colonist homesteads at about 440 m."},
+ {id:"collect",n:"Collection Zone",reg:"Tar Delta",x:1150,y:1500,r:200,d:[520,660],c:"#d050d0",gear:"Depth Module Mk2",est:1,
+  res:["Axum Bacterial Culture","Troilite","Tar Graphene","Hydraulic Bulb","Lead","Salt","Silver","Copper","Quartz","Titanium"],life:["Collector Leviathan"],
+  tips:"The Collector's lair. The Collector Trove, the Leviathan Harp and the FROG Bay wreck are here."},
+];
+// t: base | wreck | bunker | ruin | danger
+const POIS=[
+ ["Lifepod (spawn)","shallows",0,0,"spawn","You start here. Use it as your reference point for every bearing."],
+ ["Welcome Center","shallows",90,90,"base","The first story site. Scan everything here."],
+ ["Bunker: Anita's Garden","shallows",-60,140,"bunker","A colonist bunker with logs and loot."],
+ ["Minor Shallows Wrecks","shallows",130,-30,"wreck","Small wrecks. Good for early fragments."],
+ ["Shallows Wreck 5","nrace",200,150,"wreck",""],
+ ["Camp One","plateaus",-60,-420,"base","A colonist outpost. Scan it for blueprints."],
+ ["Old Habitat","plateaus",70,-330,"base","An abandoned habitat with story data."],
+ ["Bunker: Salvage","plateaus",-80,-300,"bunker",""],
+ ["Bunker: Sophie's Retreat","plateaus",90,-460,"bunker",""],
+ ["Plateaus Wreck 1","plateaus",20,-520,"wreck",""],
+ ["Hills-Plateaus Wreck 1","necro",-200,-420,"wreck",""],
+ ["Hills-Plateaus Wreck 2","plateaus",-150,-360,"wreck",""],
+ ["Hills Wreck 1","necro",-430,-330,"wreck",""],
+ ["Cicada Wreck (Lander Garage)","lead",280,-250,"wreck","A Cicada wreck inside the Lead Zone."],
+ ["Cicada Wreck (Canteen)","spires",-400,-100,"wreck",""],
+ ["Bunker: Quaker's Meetinghouse","spires",-300,20,"bunker",""],
+ ["Bunker: Unauthorized NoA Mod","spires",-460,10,"bunker",""],
+ ["Spires Wrecks 1–3","spires",-350,-170,"wreck","Three small wrecks spread across the spires."],
+ ["Great Jaw (ambush)","spires",-410,-30,"danger","A stationary ambush predator."],
+ ["Coral Crab","srace",-150,450,"danger",""],
+ ["Hot Cave Base Camp","hot",570,340,"base","A base camp inside the hot caves."],
+ ["Tailings Village","grave",560,110,"base","A big salvage settlement."],
+ ["Tadpole Pens","grave",440,190,"base","Unlock and build the Tadpole sub here."],
+ ["Cicada Wreck (Empty Hold)","grave",640,200,"wreck",""],
+ ["Bunker: Nahema's Lab","grave",470,60,"bunker",""],
+ ["Axum Observatory","ruins",1080,-60,"ruin","An ancient Axum structure."],
+ ["Rosetta Stone","ruins",1150,60,"ruin","A key story object."],
+ ["Collector Leviathan","farms",1500,-460,"danger","Patrols overhead."],
+ ["Karakorum Power Plant","canyon",2170,0,"ruin","Has the Upper and Lower Control Rooms."],
+ ["Cicada Wreck (Therapy Room)","canyon",2050,140,"wreck",""],
+ ["Cicada Wreck (EVA Prep)","canyon",2300,-120,"wreck",""],
+ ["Cicada Wreck (Stairway to Heaven)","canyon",2320,180,"wreck",""],
+ ["Collector patrol route","sparse",1400,650,"danger","Cross it quickly."],
+ ["Corroded Dive Elevator","basin",650,780,"ruin",""],
+ ["Shattered Dam","basin",780,880,"ruin",""],
+ ["Great Jaw breeding grounds","gjfarm",340,1450,"danger","Several Great Jaws."],
+ ["Collector Trove","collect",1100,1460,"ruin",""],
+ ["Leviathan Harp","collect",1230,1540,"ruin",""],
+ ["Cicada Wreck (FROG Bay)","collect",1060,1570,"wreck",""],
+];
+const ICON={spawn:"★",base:"🏠",wreck:"⚓",bunker:"🔒",ruin:"🏛",danger:"⚠",pin:"📍"};
+const MCOL={base:["#0f5a3a","#5dffb0"],wreck:["#1a3a6a","#7fc0ff"],bunker:["#4a3a10","#ffd166"],ruin:["#3a1a5a","#d0a0ff"],danger:["#7a1010","#ff5050"]};
+/* How to recognise each biome when you are in it */
+const LOOK={
+ shallows:"Bright turquoise water, sunlight rays, lots of colourful coral and sandy floor. The Lifepod floats on the surface.",
+ plateaus:"Flat-topped rock tables stacked like steps, with sand between them. Metal outposts sit on top.",
+ lead:"Dark grey rock with small cave mouths everywhere. Water feels dimmer and dull-coloured.",
+ nrace:"Long open channel, like a racetrack between rock walls, heading east. Fast fish shoals stream through.",
+ srace:"Mirror of the North Raceway to the south: a sandy corridor between ridges. Look for the Coral Crab.",
+ tufa:"Tall pale chimney-like columns rising from the floor – unmistakable from a distance.",
+ spires:"Dark, sharp basalt needles sticking straight up, packed close together. Narrow gaps = Great Jaw danger.",
+ necro:"Rolling hills carpeted in swaying anemones in pinks and purples.",
+ hot:"Orange glow, shimmering hot water and steam vents inside caves. Your heat warning starts beeping.",
+ grave:"Gloomy, deeper blue, littered with scrap, cables and broken colony machinery. Tailings Village lights in the dark.",
+ ruins:"Huge carved Axum stone structures swallowed by plants and vines. Feels like an ancient city.",
+ farms:"Geometric alien machinery still moving, lit by artificial lights. A giant shape (Collector) passes overhead.",
+ canyon:"Massive deep crack with root-like walls, pitch black below 400 m. The power plant glows far down.",
+ sparse:"Huge empty open flat. Almost nothing grows – if you see nothing around you, you are here.",
+ basin:"Murky brown water and the start of black tar seeps. A broken dam wall is the giveaway.",
+ trench:"Deep, narrow trenches with black shiny tar flowing like rivers.",
+ flats:"Wide flat floor covered in black tar pools that reflect your lights.",
+ gjfarm:"Pens and enclosures with several Great Jaws circling. Turn back if you hear them.",
+ home:"Collapsed colonist houses and fences half-buried in tar.",
+ collect:"Piles of collected objects arranged around a strange harp-like structure – the Collector's nest.",
+};
+const TIPS={
+ "Getting started":["Craft a Survival Multitool first – you need it to break most nodes and cave pouches.","Grab every copper, quartz and titanium outcrop you pass in the Shallows; you need dozens early.","Scan everything new with your scanner – blueprints come from scans, not loot.","Build a small base near the Lifepod early so you have storage close to the Shallows."],
+ "Finding your way":["Open the pause screen to read your coordinates; this map uses the Lifepod as 0,0.","The sun sets the brightness: if it gets dark and blue fast, you are going deep – check your oxygen.","Pick a landmark (Tufa Towers, Plateau tables, Dolerite spires) before you leave and note its direction.","Drop a pin on this map (double-click) every time you find a good cave or rich spot."],
+ "Oxygen & depth":["Rule of thumb: start heading up when you reach half your oxygen.","Caves are where you drown – never go deeper into a cave with less than half oxygen left.","Get a Rebreather before the Plateaus, Lead Zone and Spires.","Depth Module Mk1 = Graveyard. Mk2 = Root Canyon, Metal Farms and Tar Delta."],
+ "Staying alive":["Great Jaws sit still and ambush – swim around open sand, not through narrow gaps.","Collector Leviathans patrol fixed routes; wait for them to pass, then cross.","Never cross the red Void line – a Shiver Leviathan will come for you.","Keep medical kits (from Medical Gel Sacs) on your hotbar."],
+ "Farming materials":["Lead: Lead Zone caves early; Tar Delta later.","Gold, lithium, sulfur: Graveyard is the best early farm – combine with Hot Caves.","Troilite: Tar Flats is closer than Root Canyon if you have Mk2.","Silver & titanium: the Plateaus are the best all-round mining spot.","Resource nodes respawn over time – revisit good spots instead of exploring for new ones."],
+ "Tadpole (sub)":["Get the Tadpole at the Tadpole Pens in the Graveyard.","Park the Tadpole outside caves and swim in – it cannot fit through tight gaps.","Watch its power: charge it at your base before long trips east.","Mark where you park it with a pin so you can find it again."],
+};
+const RES_INFO={
+ "Copper":"Wiring and basic electronics. Very common.","Quartz":"Glass. Very common.","Titanium":"The main building metal. Most dense in the Plateaus.",
+ "Silver":"Electronics. Plateaus, Spires and Hills.","Gold":"Advanced electronics. Graveyard has the most.","Lithium":"Batteries and upgrades. Graveyard, Spires.",
+ "Lead":"Radiation and pressure parts. Lead Zone early, Tar Delta later.","Sulfur":"Chemistry. First found in North Raceway, most in Graveyard.","Salt":"Food and water recipes.",
+ "Celestine":"Mid-game crafting. First found in Overgrown Ruins.","Atacamite":"Late game. Root Canyon, Metal Farms, Tar Delta.","Troilite":"Late game. Root Canyon, Tar Flats, Tar Delta.",
+ "Tar Graphene":"Late game. Tar Delta biomes only.","Hydraulic Bulb":"An organic part. Tar Trenches, Great Jaw Farms, Collection Zone.",
+ "Axum Bacterial Culture":"Metal Farms and Collection Zone only.","Coral Shavings":"Cut from coral in the Shallows.","Medical Gel Sac":"Healing items.",
+ "Acidic Raion Pouch":"Pink masses with green centres in caves. Break them with the Survival Multitool.","Necrolei Bud":"Necrolei Hills only.",
+ "Deepwing Eggs":"Dolerite Spires.","Freesia Flower":"Overgrown Ruins.","Fibrous Pulp":"Plants in the Shallows."
+};
+const SRC=["https://wiki.subnautica.com/sn2/Biomes","https://clearedmap.com/en/subnautica2/guides/biomes"];
+
+/* ---------- state ---------- */
+const S=JSON.parse(localStorage.getItem("sn2map")||"{}");S.done??={};S.pins??=[];
+const save=()=>localStorage.setItem("sn2map",JSON.stringify(S));
+let sel=null,filt=null,tab="find",maxD=800;
+const ns="http://www.w3.org/2000/svg",$=id=>document.getElementById(id);
+const E=(t,a={},p)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const B=Object.fromEntries(BIOMES.map(b=>[b.id,b]));
+const ALLRES=[...new Set(BIOMES.flatMap(b=>b.res))].sort();
+const where=r=>BIOMES.filter(b=>b.res.includes(r));
+function bearing(x,y){const d=Math.hypot(x,y);if(d<20)return"at the Lifepod";
+ const a=(Math.atan2(x,-y)*180/Math.PI+360)%360,dir=["N","NE","E","SE","S","SW","W","NW"][Math.round(a/45)%8];return`${Math.round(d)} m ${dir} (${Math.round(a)}°)`}
+
+/* ---------- draw ---------- */
+const W=$("world");
+// grid
+const grid=E("g",{},W);for(let i=-1000;i<=2800;i+=200){E("line",{x1:i,y1:-1100,x2:i,y2:1900,stroke:"#0d2a45","stroke-width":i==0?3:1},grid)}
+for(let j=-1000;j<=1800;j+=200){E("line",{x1:-1100,y1:j,x2:2700,y2:j,stroke:"#0d2a45","stroke-width":j==0?3:1},grid)}
+E("rect",{x:-1050,y:-950,width:3700,height:2800,fill:"none",stroke:"#ff3b3b","stroke-width":6,"stroke-dasharray":"30 20"},W);
+const vt=E("text",{x:-1030,y:-970,fill:"#ff7070","font-size":36},W);vt.textContent="⚠ VOID – map edge (~3,100 m deep). The Shiver Leviathan hunts past this line";
+// region labels
+[["CORAL GARDENS",0,-650],["KARAKORUM RUINS",1700,-750],["TAR DELTA",750,1780]].forEach(([t,x,y])=>{const e=E("text",{x,y,fill:"#5a87ad","font-size":60,"text-anchor":"middle","font-weight":800,opacity:.6},W);e.textContent=t});
+// blobby biome shapes (deterministic)
+function blob(b){let seed=[...b.id].reduce((a,c)=>a*31+c.charCodeAt(0),7),rnd=()=>((seed=(seed*16807)%2147483647)/2147483647);
+ const N=10,pts=[];for(let i=0;i<N;i++){const a=i/N*2*Math.PI,r=b.r*(0.78+rnd()*0.4);pts.push([b.x+Math.cos(a)*r,b.y+Math.sin(a)*r])}
+ let d="";for(let i=0;i<N;i++){const p0=pts[(i-1+N)%N],p1=pts[i],p2=pts[(i+1)%N],p3=pts[(i+2)%N];
+  if(!i)d+=`M${p1}`;d+=`C${p1[0]+(p2[0]-p0[0])/6},${p1[1]+(p2[1]-p0[1])/6} ${p2[0]-(p3[0]-p1[0])/6},${p2[1]-(p3[1]-p1[1])/6} ${p2}`}return d+"Z"}
+const BG=E("g",{},W),PG=E("g",{id:"pois"},W),UG=E("g",{},W);
+BIOMES.forEach(b=>{const g=E("g",{class:"biome"},BG);b.g=g;
+ E("path",{d:blob(b),fill:b.c,stroke:b.c,"stroke-dasharray":b.est?"14 8":""},g);
+ const t=E("text",{x:b.x,y:b.y-b.r*0.45,class:"lbl","font-size":Math.max(26,b.r/6)},g);t.textContent=b.n;
+ const t2=E("text",{x:b.x,y:b.y-b.r*0.45+30,class:"lbl","font-size":20,"font-weight":400},g);t2.textContent=`${b.d[0]}–${b.d[1]} m`;
+ g.onclick=e=>{e.stopPropagation();select(b.id)};
+ g.onmousemove=e=>tip(e,`<b>${b.n}</b>${b.est?" (≈ estimated)":""}<br>${b.d[0]}–${b.d[1]} m · ${b.res.length} resources<br>👁 ${LOOK[b.id]||""}<br><span class=small>Click for details</span>`);
+ g.onmouseleave=()=>$("tip").style.display="none"});
+POIS.forEach(p=>{const[n,bid,x,y,t,note]=p;const g=E("g",{class:"poi",transform:`translate(${x},${y})`},PG);p.g=g;
+ if(t=="spawn"){E("circle",{r:22,fill:"#ffd400",stroke:"#000","stroke-width":3},g);const s=E("text",{y:9,"text-anchor":"middle","font-size":26,fill:"#000",stroke:"none"},g);s.textContent="★"}
+ else{const[f,s0]=MCOL[t];E("circle",{r:19,fill:f,stroke:s0,"stroke-width":3},g);const s=E("text",{y:7,"text-anchor":"middle","font-size":19,stroke:"none"},g);s.textContent=ICON[t]}
+ const l=E("text",{x:22,y:5,"font-size":t=="spawn"?22:15},g);l.textContent=n;
+ g.onclick=e=>{e.stopPropagation();select(bid,n)};
+ g.onmousemove=e=>tip(e,`${ICON[t]} <b>${esc(n)}</b><br>${B[bid].n} · ${bearing(x,y)}${note?"<br>"+esc(note):""}`);
+ g.onmouseleave=()=>$("tip").style.display="none"});
+function drawPins(){UG.innerHTML="";S.pins.forEach((p,i)=>{const g=E("g",{class:"poi",transform:`translate(${p.x},${p.y})`},UG);
+ const s=E("text",{y:0,"text-anchor":"middle","font-size":30,stroke:"none"},g);s.textContent="📍";const l=E("text",{x:16,y:-8,"font-size":15},g);l.textContent=p.n;
+ g.onmousemove=e=>tip(e,`📍 <b>${esc(p.n)}</b><br>${bearing(p.x,p.y)}`);g.onmouseleave=()=>$("tip").style.display="none";g.onclick=e=>{e.stopPropagation();setTab("pins")}})}
+drawPins();
+function tip(e,h){const t=$("tip"),r=$("map").getBoundingClientRect();t.innerHTML=h;t.style.display="block";t.style.left=(e.clientX-r.left+14)+"px";t.style.top=(e.clientY-r.top+14)+"px"}
+
+/* ---------- pan / zoom ---------- */
+let V={x:-600,y:-750,s:0.42};const svg=$("svg");
+function apply(){W.setAttribute("transform",`translate(${V.x},${V.y}) scale(${V.s})`);$("map").classList.toggle("poilabels-off",V.s<0.33)}
+function home(){const r=svg.getBoundingClientRect(),s=Math.min(r.width/3800,r.height/3000);V={s,x:r.width/2-800*s,y:r.height/2-430*s};apply()}
+function zoomAt(f,cx,cy){const ns=Math.min(4,Math.max(0.1,V.s*f));V.x=cx-(cx-V.x)*ns/V.s;V.y=cy-(cy-V.y)*ns/V.s;V.s=ns;apply()}
+svg.addEventListener("wheel",e=>{e.preventDefault();const r=svg.getBoundingClientRect();zoomAt(e.deltaY<0?1.15:1/1.15,e.clientX-r.left,e.clientY-r.top)},{passive:false});
+let drag=null,moved=0;
+svg.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,vx:V.x,vy:V.y};moved=0;$("map").classList.add("drag")};
+window.onpointermove=e=>{const r=svg.getBoundingClientRect(),wx=Math.round((e.clientX-r.left-V.x)/V.s),wy=Math.round((e.clientY-r.top-V.y)/V.s);
+ if(e.target.closest&&e.target.closest("svg"))$("hud").textContent=`Cursor: ${bearing(wx,wy)} from Lifepod · X ${wx} m · Y ${wy} m`;
+ if(!drag)return;moved+=Math.abs(e.movementX)+Math.abs(e.movementY);V.x=drag.vx+e.clientX-drag.x;V.y=drag.vy+e.clientY-drag.y;apply()};
+window.onpointerup=()=>{drag=null;$("map").classList.remove("drag")};
+svg.onclick=()=>{if(moved<5){sel=null;BIOMES.forEach(b=>b.g.classList.remove("sel"))}};
+svg.ondblclick=e=>{const r=svg.getBoundingClientRect(),x=Math.round((e.clientX-r.left-V.x)/V.s),y=Math.round((e.clientY-r.top-V.y)/V.s);
+ const n=prompt("Name this pin (e.g. 'Gold cave', 'My base'):");if(n){S.pins.push({n,x,y});save();drawPins();setTab("pins")}};
+const c=()=>{const r=svg.getBoundingClientRect();return[r.width/2,r.height/2]};
+$("zi").onclick=()=>zoomAt(1.4,...c());$("zo").onclick=()=>zoomAt(1/1.4,...c());$("zr").onclick=home;
+function flyTo(x,y,s){const r=svg.getBoundingClientRect();V.s=s||Math.max(V.s,0.7);V.x=r.width/2-x*V.s;V.y=r.height/2-y*V.s;apply()}
+
+/* ---------- filtering ---------- */
+function applyFilter(){BIOMES.forEach(b=>b.g.classList.toggle("dim",(filt&&!b.res.includes(filt))||b.d[0]>maxD))}
+function setRes(r){filt=filt===r?null:r;applyFilter();render()}
+
+/* ---------- panels ---------- */
+function setTab(t){tab=t;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t==t));render()}
+document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>setTab(b.dataset.t));
+function select(id,poi){sel=id;BIOMES.forEach(b=>b.g.classList.toggle("sel",b.id==id));const b=B[id];
+ const p=poi&&POIS.find(p=>p[0]==poi);p?flyTo(p[2],p[3]):flyTo(b.x,b.y,Math.min(1.2,Math.max(V.s,280/b.r)));setTab("info")}
+const rowB=b=>`<div class="row" data-b="${b.id}"><span class="dot" style="background:${b.c}"></span>${b.n}${b.est?" ≈":""}<span class="tag">${b.d[0]}–${b.d[1]} m</span></div>`;
+function render(){const P=$("panel"),q=$("q").value.trim().toLowerCase();let h="";
+ if(q){const rb=BIOMES.filter(b=>(b.n+b.reg+b.tips+b.life.join()).toLowerCase().includes(q)||b.res.some(r=>r.toLowerCase().includes(q)));
+  const rp=POIS.filter(p=>(p[0]+p[5]).toLowerCase().includes(q)),rr=ALLRES.filter(r=>r.toLowerCase().includes(q));
+  h+=`<h3>Materials</h3>${rr.map(r=>`<span class="chip ${filt==r?"on":""}" data-r="${r}">${r}</span>`).join("")||"<span class=small>none</span>"}`;
+  h+=`<h3>Biomes</h3>${rb.map(rowB).join("")||"<span class=small>none</span>"}`;
+  h+=`<h3>Places</h3>${rp.map(p=>`<div class="row" data-p="${esc(p[0])}">${ICON[p[4]]} ${esc(p[0])}<span class="tag">${B[p[1]].n}</span></div>`).join("")||"<span class=small>none</span>"}`;
+ }else if(tab=="find"){
+  h+=`<h3>1. What do you need? (tap a material)</h3>${ALLRES.map(r=>`<span class="chip ${filt==r?"on":""}" data-r="${r}">${r}<span class=n>${where(r).length}</span></span>`).join("")}`;
+  if(filt){h+=`<h3>Where to find ${filt}</h3><div class=small>${RES_INFO[filt]||""}</div>`+where(filt).sort((a,b)=>Math.hypot(a.x,a.y)-Math.hypot(b.x,b.y)).map(b=>rowB(b).replace('</div>',`<span class="tag">${Math.round(Math.hypot(b.x,b.y))} m</span></div>`)).join("")+`<div class=small>Sorted closest first. Faded biomes on the map don't have it.</div>`}
+  h+=`<h3>2. How deep can you go? <b id=dv>${maxD>=800?"any":maxD+" m"}</b></h3><input type=range id=dep min=50 max=800 step=10 value=${maxD} style="width:100%"><div class=small>Fades out biomes that start deeper than this.</div>`;
+  h+=`<h3>All biomes</h3>`+["Coral Gardens","Karakorum Ruins","Tar Delta","Other"].map(r=>`<div class=small style="margin-top:6px">${r}</div>`+BIOMES.filter(b=>b.reg==r).map(rowB).join("")).join("");
+  h+=`<h3>Show on map</h3>`+Object.entries({wreck:"Wrecks",bunker:"Bunkers",base:"Bases / camps",ruin:"Ruins",danger:"Dangers"}).map(([k,v])=>`<label class=ck><input type=checkbox data-show="${k}" ${S["hide_"+k]?"":"checked"}> ${ICON[k]} ${v}</label>`).join("");
+ }else if(tab=="info"){
+  if(!sel)h="<p>Click a biome or a marker on the map to see everything about it.</p>";else{const b=B[sel],ps=POIS.filter(p=>p[1]==sel);
+  h+=`<div class=card><h2><span class=dot style="display:inline-block;background:${b.c}"></span> ${b.n}</h2><div class=small>${b.reg}${b.est?" · <span class=warn>≈ position estimated</span>":""}</div>
+  <div class=kv><b>Depth</b><span>${b.d[0]}–${b.d[1]} m</span><b>From pod</b><span>${bearing(b.x,b.y)}</span><b>You need</b><span>${b.gear}</span><b>Creatures</b><span>${b.life.join(", ")||"–"}</span></div>
+  <h3>👁 How to recognise it</h3><p>${LOOK[b.id]||""}</p><h3>💡 Tip</h3><p>${b.tips}</p><h3>Materials (${b.res.length})</h3>${b.res.map(r=>`<span class="chip ${filt==r?"on":""}" data-r="${r}" title="${esc(RES_INFO[r]||"")}">${r}</span>`).join("")||"<span class=small>None recorded</span>"}
+  <h3>Places here – tick when done</h3>${ps.map(p=>`<label class=ck><input type=checkbox data-done="${esc(p[0])}" ${S.done[p[0]]?"checked":""}> ${ICON[p[4]]} <span>${esc(p[0])}${p[5]?`<br><span class=small>${esc(p[5])}</span>`:""}</span></label>`).join("")||"<span class=small>None recorded</span>"}</div>`}
+ }else if(tab=="plan"){const tot=POIS.length,dn=POIS.filter(p=>S.done[p[0]]).length;
+  h+=`<h3>Progress</h3><div>${dn} / ${tot} places explored</div><div style="background:#0b2440;border-radius:6px;height:10px"><div style="width:${dn/tot*100}%;background:#3fd0a0;height:10px;border-radius:6px"></div></div>
+  <h3>Route</h3><ol style="padding-left:18px">
+  <li><a href=# data-b=shallows>Shallows</a>: copper, quartz, titanium, coral. Scan the Welcome Center.</li>
+  <li><a href=# data-b=plateaus>Plateaus</a> (370 m N): silver and lots of titanium. Visit Camp One and Old Habitat.</li>
+  <li><a href=# data-b=lead>Lead Zone</a> (380 m NE): lead from the caves.</li>
+  <li><a href=# data-b=spires>Dolerite Spires</a>: lithium. <span class=warn>Watch for the Great Jaw.</span></li>
+  <li><a href=# data-b=grave>Graveyard</a> (540 m ESE): get the Tadpole at the Pens. Gold, lithium, sulfur. Needs Depth Module Mk1.</li>
+  <li><a href=# data-b=ruins>Overgrown Ruins</a> (1,080 m E): celestine, Axum Observatory.</li>
+  <li><a href=# data-b=canyon>Root Canyon</a> (2,170 m E) or <a href=# data-b=flats>Tar Flats</a>: troilite and atacamite. Needs Depth Module Mk2.</li>
+  <li><a href=# data-b=collect>Collection Zone</a>: late game, Collector Leviathan.</li></ol>
+  ${Object.entries(TIPS).map(([k,v])=>`<h3>${k}</h3><ul>${v.map(x=>`<li>${x}</li>`).join("")}</ul>`).join("")}
+  <h3>Sources</h3><div class=small>Data: ${SRC.map(s=>`<a href="${s}" target=_blank>${new URL(s).host}</a>`).join(", ")} (Early Access 1.2). Positions are schematic, and ≈ marks estimated positions. The "How to recognise it" notes and the general tips are guidance written for this map, not official data. Your ticks and pins are saved in this browser.</div>
+  <button id=reset style="margin-top:8px">Clear my progress</button>`;
+ }else if(tab=="pins"){
+  h+=`<h3>My pins</h3><div class=small>Double-click anywhere on the map to add one.</div>`+(S.pins.map((p,i)=>`<div class=row data-pin=${i}>📍 ${esc(p.n)}<span class=tag>${bearing(p.x,p.y)}</span><span data-del=${i} title=Delete style="cursor:pointer">✕</span></div>`).join("")||"<p class=small>No pins yet.</p>");
+ }
+ P.innerHTML=h;
+ P.querySelectorAll("[data-r]").forEach(e=>e.onclick=()=>setRes(e.dataset.r));
+ P.querySelectorAll("[data-b]").forEach(e=>e.onclick=ev=>{ev.preventDefault();$("q").value="";select(e.dataset.b)});
+ P.querySelectorAll("[data-p]").forEach(e=>e.onclick=()=>{const p=POIS.find(p=>p[0]==e.dataset.p);$("q").value="";select(p[1],p[0])});
+ P.querySelectorAll("[data-done]").forEach(e=>e.onchange=()=>{S.done[e.dataset.done]=e.checked;save()});
+ P.querySelectorAll("[data-show]").forEach(e=>e.onchange=()=>{S["hide_"+e.dataset.show]=!e.checked;save();showPois()});
+ P.querySelectorAll("[data-pin]").forEach(e=>e.onclick=ev=>{const i=+e.dataset.pin;if(ev.target.dataset.del){S.pins.splice(i,1);save();drawPins();render()}else flyTo(S.pins[i].x,S.pins[i].y)});
+ const d=$("dep");if(d)d.oninput=()=>{maxD=+d.value;$("dv").textContent=maxD>=800?"any":maxD+" m";applyFilter()};
+ const rs=$("reset");if(rs)rs.onclick=()=>{if(confirm("Clear ticks and pins?")){S.done={};S.pins=[];save();drawPins();render()}};
+}
+function showPois(){POIS.forEach(p=>p.g.classList.toggle("hide",p[4]!="spawn"&&!!S["hide_"+p[4]]))}
+$("q").oninput=render;
+window.onresize=home;
+showPois();home();render();
+</script></body></html>
